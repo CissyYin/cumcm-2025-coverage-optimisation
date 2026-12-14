@@ -1,77 +1,56 @@
-# Multi-Agent Coverage Scheduling: Simulation & Optimisation
+# Code
 
-![CUMCM 2025](https://img.shields.io/badge/CUMCM_2025-First_Prize_(Guangdong%2C_top_5%25)-D4A017?style=flat-square)
-![R](https://img.shields.io/badge/R-276DC3?style=flat-square&logo=r&logoColor=white)
-![Optimisation](https://img.shields.io/badge/Optimisation-L--BFGS--B_·_grid_search_·_greedy-6A4CE2?style=flat-square)
-![Reproducible](https://img.shields.io/badge/Results-reproduced_from_code-00B894?style=flat-square)
-![Team](https://img.shields.io/badge/Team-3_people_·_72_hours-555555?style=flat-square)
+`All_Code.Rmd` contains the full R solution for Q1 to Q5, one section per question. Each section is self-contained and can be run on its own.
 
-> **In one sentence:** with a limited number of agents and resources, keep several moving targets covered for as long as possible, first making sure *every* target gets some cover, then spending what is left where it adds the most.
+## Where this code comes from
 
-**Why it matters outside the contest.** This is a constrained resource-allocation problem: guarantee a minimum for every target, then allocate the remaining budget by marginal gain. The same logic applies to splitting a marketing budget across channels, scheduling delivery slots, or allocating stock across warehouses.
+`All_Code.Rmd` is the code printed in the appendix of the team paper (pages 24–80), extracted from the PDF text. The code logic, parameters and random seeds are unchanged; nothing was added. The only changes are:
 
-<p align="center">
-  <img src="figures/results_by_question.png" width="680" alt="Cover time by sub-problem">
-</p>
+- comments, printed messages and the column names of the exported Excel tables are translated from Chinese into English;
+- indentation was re-applied (it was lost in the PDF).
 
----
+## Requirements
 
-## The problem
+R ≥ 4.2 and these packages:
 
-*China Undergraduate Mathematical Contest in Modelling (CUMCM) 2025, Problem A.* Drones release smoke grenades; each burst forms a cloud that blocks the line of sight between an incoming missile and a protected target. We choose each drone's heading and speed, and when to release and detonate each grenade, to maximise the total blocked time.
+```r
+install.packages(c("knitr", "rmarkdown", "writexl", "openxlsx"))
+```
 
-| Object | Rules |
-|---|---|
-| Observers (missiles) | 300 m/s, straight line towards a decoy at the origin |
-| Target | judged at its centre (0, 200, 5) |
-| Agents (drones) | 70–140 m/s, constant altitude, straight line; heading and speed fixed once chosen |
-| Resource (grenades) | ≤ 3 per drone, ≥ 1 s between releases; falls under gravity until it bursts |
-| Cloud | sphere of radius 10 m, sinks at 3 m/s, effective for 20 s |
-| **Objective** | maximise the total time the line of sight is blocked (overlaps counted once) |
+## Run
 
-## Results
+Open `All_Code.Rmd` in RStudio and run the chunks in order, or knit the whole file:
 
-| Sub-problem | Setting | Approach | Total cover |
-|---|---|---|---:|
-| **Q1** | 1 drone, 1 grenade, plan given | Exact simulation, 1 ms grid + bisection on interval edges | 1.435 s |
-| **Q2** | 1 drone, 1 grenade, free plan | Smooth surrogate + multi-start L-BFGS-B, grid-search seeding | **4.726 s** (×3.3) |
-| **Q3** | 1 drone, 3 grenades | 4,000 random plans → 1,200 local perturbations → fine re-evaluation | 5.390 s |
-| **Q4** | 3 drones, 1 grenade each | Work backwards from the line of sight + combination search with collision checks | 8.390 s |
-| **Q5** | 5 drones, 3 missiles | Two-stage greedy on marginal gain | **20.78 s** with only 8 of 15 grenades |
+```r
+rmarkdown::render("All_Code.Rmd")
+```
 
-<p align="center">
-  <img src="figures/q3_three_bursts.png" width="600" alt="Three sequential bursts placed along the line of sight">
-  <br><sub>Q3: three bursts from one drone line up along the line of sight (dashed) and hand over cover to each other.</sub>
-</p>
+| Section | What it does | Output | Approx. runtime* |
+|---|---|---|---|
+| Q1 | Exact cover time for the given plan | console | < 1 s |
+| Q2 stage 1 | Multi-start L-BFGS-B on a smoothed objective | console | ~2 s |
+| Q2 grid search | Grid seeding + L-BFGS-B, Top-20 table | console | ~1 min |
+| Q3 | Random search + local refinement + bisection | `result1.xlsx` | ~5 min |
+| Q4 | Line-of-sight candidates + combination search | `result2.xlsx` | ~5 min |
+| Q5 | Two-stage greedy over 5 drones and 3 missiles | `result3.xlsx` | ~1 min |
 
-## Approach
+\* single core of a cloud VM.
 
-**1. Model.** Closed-form positions for missile, drone, grenade (projectile motion) and cloud (uniform sinking). The target is hidden at time *t* when the cloud centre lies within 10 m of the segment from missile to target:
+## Verified results
 
-$$
-\text{cover}(t)=\mathbb{1}\{\,\operatorname{dist}(C(t),\,\overline{M(t)T}) \le R\,\}
-$$
+Re-running this file reproduces every result in the paper exactly:
 
-Several clouds combine with a logical OR, so overlapping cover is never double-counted.
+| | Paper | This code |
+|---|---|---|
+| Q1 cover time | 1.435082 s | 1.435082 s |
+| Q2 best (stage 1) | 4.726 s | 4.726 s |
+| Q2 Top-1 (grid) | v = 110.0119, θ = 3.114266, 4.702 s | identical |
+| Q3 cover time | 5.390449 s | 5.390449 s |
+| Q4 union cover time | 8.390 s | 8.390 s |
+| Q5 total cover (M1 / M2 / M3) | 20.78 s (9.19 / 6.84 / 4.75), 8 grenades | identical |
 
-**2. Coarse to fine.** Search on a cheap 0.02 s grid, re-evaluate the best plan on a 0.002 s grid, then pin down each cover start and end by bisection. Results stop depending on the grid step.
+Random seeds are fixed in the code (`2025`, `20250905`, `20250906`).
 
-**3. Making a step function optimisable (Q2).** The cover indicator is flat almost everywhere, so its gradient is zero. We replaced it with a sigmoid surrogate `1 / (1 + exp((d − R)/τ))`, ran multi-start L-BFGS-B, then re-scored every solution with the exact indicator.
+## Known issue (Q4)
 
-**4. Work backwards (Q4).** Pick a burst point on the line of sight; release time, fuse delay, speed and heading then follow from projectile motion. A 12-dimensional search becomes a scan over (burst time, position on the line).
-
-**5. Two-stage greedy (Q5).** Stage A gives every missile at least one grenade, hardest-to-cover first. Stage B repeatedly adds the candidate with the largest *net* increase in total cover, re-checking release gaps, locked headings and grenade-to-grenade distances after each pick.
-
-## Reproducibility
-
-All code is in [`code/All_Code.Rmd`](code/All_Code.Rmd) (R). Re-running it reproduces **every result in the paper exactly**: Q1 1.435082 s, Q2 4.726 s (same Top-20 table), Q3 5.390449 s, Q4 8.390 s and Q5 20.78 s (9.19 / 6.84 / 4.75 s per missile, 8 grenades). While re-running we also found and documented a flaw in one Q4 safety check. See [`code/README.md`](code/README.md) for packages and runtimes.
-
-## Limitations
-
-- Wind and air resistance are ignored; the cloud is a perfect sphere.
-- Random search and greedy selection give good solutions, not a guaranteed global optimum.
-- Heading and speed are fixed per drone, as the problem requires.
-
-## Team & my role
-
-Three-person team, 72 hours, 80-page paper (in Chinese). I worked on **model formulation** (3D coordinates, projectile motion, the line-of-sight test) and ran **simulations in R and MATLAB** to test and validate results.
+The grenade-vs-own-drone safety check (`check_ballistic_vs_uav()`) returns `FALSE` for every one of the 4,096 combinations, because a grenade starts at its drone's position at the moment of release. This contradicts the paper's assumption 3 (no collision between a grenade and the drone that drops it), so the code falls back to the best combination overall. That plan (8.390 s) passes all grenade-to-grenade checks. A cleaner fix is to start the check a short time after release or drop it, in line with assumption 3.
